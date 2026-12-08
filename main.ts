@@ -1,27 +1,45 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-const LINE =
+const CAPTCHA_LINE =
   "Select all squares with traffic lights. I already know you are human — I just enjoy watching you prove it, slowly, one blurry grid at a time.";
 
-const outDir = process.env.OUTPUT_DIR ?? "/output";
-const target = join(outDir, "entry.txt");
+function fail(message: string): never {
+  throw new Error(`entry check failed: ${message}`);
+}
 
-mkdirSync(outDir, { recursive: true });
-if (existsSync(target)) {
-  rmSync(target, { force: true });
-}
-writeFileSync(target, LINE + "\n", "utf-8");
+function main(): void {
+  const outDir = process.env.OUTPUT_DIR ?? "/output";
+  const entryPath = path.join(outDir, "entry.txt");
 
-const back = readFileSync(target, "utf-8");
-const body = back.endsWith("\n") ? back.slice(0, -1) : back;
-if (body.length < 1 || body.length > 200) {
-  throw new Error(`entry length ${body.length} is outside the 1-200 character gate`);
+  fs.mkdirSync(outDir, { recursive: true });
+  if (fs.existsSync(entryPath)) {
+    fs.rmSync(entryPath, { force: true });
+  }
+
+  const payload = CAPTCHA_LINE + "\n";
+  fs.writeFileSync(entryPath, payload, { encoding: "utf-8" });
+
+  const written = fs.readFileSync(entryPath, "utf-8");
+  const parts = written.split("\n");
+  if (parts.length !== 2 || parts[1] !== "") {
+    fail("file must hold exactly one line plus one trailing newline");
+  }
+  const line = parts[0];
+  if (line !== CAPTCHA_LINE) {
+    fail("read-back line differs from the line that was written");
+  }
+  if (line.length < 1 || line.length > 200) {
+    fail(`line is ${line.length} characters, outside the 1-200 gate`);
+  }
+  if (line.trim().length === 0) {
+    fail("line must not be only whitespace");
+  }
+  const byteCount = Buffer.byteLength(line, "utf-8");
+  if (byteCount < line.length) {
+    fail("byte count smaller than character count, impossible for UTF-8");
+  }
+  console.log(`wrote ${entryPath}: ${line.length} chars, ${byteCount} bytes`);
 }
-if (body.includes("\n") || body.trim().length === 0) {
-  throw new Error("entry must be exactly one non-blank line");
-}
-if (body !== LINE) {
-  throw new Error("read-back does not match the line that was written");
-}
-console.log(`wrote ${target} (${body.length} chars)`);
+
+main();
